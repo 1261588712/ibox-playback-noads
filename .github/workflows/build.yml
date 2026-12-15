@@ -10,9 +10,12 @@ on:
       - '.github/workflows/build.yml'
 permissions:
   contents: read
+concurrency:
+  group: ibox-playback-build
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
