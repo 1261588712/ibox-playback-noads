@@ -1,6 +1,4 @@
-本地检查 2026-12-16
-PASS: 当前 IPA SHA-256、主程序 UUID、目标方法 100 字节、selector、正数返回分支。
-PASS: 错误样本被校验脚本拒绝。
-PASS: 工作流 YAML 解析、默认分支手动触发配置、最小 token 权限、LF 换行。
-未执行: macOS 模拟类测试、Apple clang 编译、codesign、GitHub Actions 实际运行、iOS 真机注入与播放。
-本地成功不代表云端编译或真机去广告成功。
+本地与云端检查结果见 BUILD-RESULT.md。
+GitHub Actions #2 成功：模拟类 Hook、身份保护、macOS 非目标宿主动态加载、iOS ARM64 编译、ad-hoc 签名均通过。
+产物摘要、最低 iOS 版本、初始化入口、代码页哈希已下载并复核。
+未执行：真实 iOS 注入、安装、启动、播放及去广告效果测试。

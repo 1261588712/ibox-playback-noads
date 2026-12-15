@@ -2,7 +2,9 @@
 
 **适配目标：本次提供的 iBox 2.5.1 / build 1，iOS 15，arm64（包括 iPhone 13 Pro）。**
 
-状态：已写源码、GitHub Actions 工作流、模拟类测试和样本静态检查。**本地没有 Apple 编译环境，尚未成功编译，也没有真机去广告测试。不是已经验证有效的成品。**
+状态：**GitHub Actions 已成功编译，模拟 Hook、身份保护及 macOS 非目标宿主动态加载测试通过。尚未进行 iOS 真机注入或去广告测试。**
+
+详见 [构建与测试结果](BUILD-RESULT.md)。
 
 ## 做什么、没做什么
 
@@ -25,7 +27,7 @@
 1. 将此目录的内容上传到你自己的 GitHub 仓库，放在默认分支的**仓库根目录**，不要再套一层文件夹。
 2. 必须包含 `.github/workflows/build.yml`。Windows 默认可能隐藏点号目录；如果上传时遗漏，在 GitHub 新建文件，文件名完整填写 `.github/workflows/build.yml`，粘贴本包对应内容。
 3. 打开仓库 **Actions → Build iBox Playback NoAds (experimental) → Run workflow**。
-4. 等待运行成功。工作流会先运行 macOS 模拟类测试，再交叉编译并临时签名 arm64 / iOS 15 动态库。
+4. 推送源码可自动触发构建，也可手动运行。工作流在 macos-15-intel 上运行模拟类、身份保护及非目标宿主加载测试，再交叉编译并临时签名 arm64 / iOS 15 动态库。
 5. 打开该次运行详情，在 **Artifacts** 下载 `iBoxPlaybackNoAds-arm64-iOS15-experimental`，解压取出 `iBoxPlaybackNoAds.dylib`。
 6. 如果红叉失败，把失败步骤的完整报错发回，不要将失败构建当成可用文件。
 
@@ -71,7 +73,8 @@ TrollStore 不是自动扫描并注入任意 dylib 的工具。需要你现有�
 
 - `src/PlaybackNoAds.m`：动态库源码。
 - `src/SampleBytes.h`：当前样本方法原始字节，仅作校验。
-- `tests/HookTests.m`：模拟类方法测试，不能替代真机测试。
+- `tests/HookTests.m`：模拟类方法及样本身份保护测试，不能替代真机测试。
+- `tests/LoadSmoke.m`：macOS 非目标宿主动态加载测试。
 - `evidence-disassembly.txt`：支撑判断的静态反汇编。
 - `tests/check_sample.py`：本地原始 IPA/Player 校验，可选，不在云端接收样本。
 - `build.sh`：Apple 工具链编译与测试。
