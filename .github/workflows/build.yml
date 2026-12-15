@@ -1,0 +1,37 @@
+name: Build iBox Playback NoAds (experimental)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'build.sh'
+      - '.github/workflows/build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test and build arm64 iOS 15 dynamic library
+        shell: bash
+        run: |
+          set -o pipefail
+          bash build.sh 2>&1 | tee build-test.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: iBoxPlaybackNoAds-arm64-iOS15-experimental
+          path: |
+            build/iBoxPlaybackNoAds.dylib
+            build/SHA256.txt
+            build/architecture.txt
+            build/load-commands.txt
+            build/dependencies.txt
+            build-test.log
+          if-no-files-found: error
+          retention-days: 7
