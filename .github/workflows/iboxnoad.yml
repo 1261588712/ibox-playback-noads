@@ -1,0 +1,48 @@
+name: Build iBoxNoAd dylib
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'iBoxNoAd/**'
+      - '.github/workflows/iboxnoad.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iboxnoad-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Build arm64 iOS dylib
+        run: |
+          cd iBoxNoAd
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Verify
+        run: |
+          file iBoxNoAd/iBoxNoAd.dylib
+          lipo -info iBoxNoAd/iBoxNoAd.dylib
+          xcrun --sdk iphoneos otool -l iBoxNoAd/iBoxNoAd.dylib | grep -A4 LC_BUILD_VERSION || true
+          xcrun --sdk iphoneos otool -l iBoxNoAd/iBoxNoAd.dylib | grep -A4 LC_CODE_SIGNATURE || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iBoxNoAd-dylib
+          path: |
+            iBoxNoAd/iBoxNoAd.dylib
+            iBoxNoAd/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7
