@@ -1,3 +1,7 @@
+> **v2 变更（真机反馈修复）**：
+> - v1 同时劫持 `getKey1:now:` 与 BazyAdx 回调，导致两个问题：① `getKey1` 直接放行让 App 跳过整段“看广告→解锁”流程，播放器拿不到代理 key，卡在 `加载中 0 KB/s`；② 控制器 `rewardedAdDidReward:` 内部会立刻再 `fetchRewardedAd` 预加载下一条，v1 的 `fetch` Hook 又立刻回调 `rewardedAdDidLoad:` → `show` → reward，形成死循环，去广告页点“观看”闪退。
+> - v2：**关闭 `getKey1` 劫持**，只保留 BazyAdx 事件模拟；并给同一 delegate 加 2 秒奖励冷却，屏蔽奖励后控制器自己触发的预加载 `didLoad`，打断循环。`rewardedAdDidReward` 与 `rewardedAdDidClose` 分开 0.15s 回调，保持真实 SDK 的事件顺序。
+
 # iBoxNoAd —— iBox 2.5.1 激励视频「看完广告才可播放」绕过 dylib
 
 面向 `com.super.tvbox`（iBox 2.5.1，arm64，iOS 15.1 越狱/巨魔环境）。
