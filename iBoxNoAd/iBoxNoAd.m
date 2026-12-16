@@ -74,6 +74,19 @@ static void IBLog(NSString *fmt, ...) {
     }
 }
 
+#pragma mark - build switches (v2)
+
+// v2：不再劫持 getKey1:now:（它会导致跳过广告解锁流程，播放代理拿不到 key，播放 0KB/s）。
+// 改为完整走 App 自己的激励广告回调：BazyAdx 层模拟“已加载/已看完/已关闭”，
+// 让控制器自己写 key / MMKV / 上报，再继续播放。
+#define IB_BUILD_TAG @"v2"
+#define IB_BAZYADX_HOOKS 1
+#define IB_KEY_BYPASS 0
+
+// 同一个 delegate 在收到一次奖励后的冷却时间：期间忽略它自己触发的预加载 didLoad，
+// 防止 rewardedAdDidReward -> fetchRewardedAd -> didLoad -> show -> reward 死循环。
+#define IB_REWARD_COOLDOWN 2.0
+
 #pragma mark - objc helpers
 
 static id IBGet(id target, NSString *selName) {
@@ -125,12 +138,45 @@ static BOOL IBHookMethod(Class cls, NSString *selName, IMP replacement) {
 
 #pragma mark - BazyAdxRewardedAd hooks
 
+static const void *kIBDelegateRewardKey = &kIBDelegateRewardKey;
+
+static NSTimeInterval IBDelegateLastReward(id delegate) {
+    if (!delegate) return 0;
+    NSNumber *n = objc_getAssociatedObject(delegate, kIBDelegateRewardKey);
+    return n ? n.doubleValue : 0;
+}
+
+static void IBMarkDelegateReward(id delegate) {
+    if (!delegate) return;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    objc_setAssociatedObject(delegate, kIBDelegateRewardKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL IBDelegateInCooldown(id delegate) {
+    NSTimeInterval last = IBDelegateLastReward(delegate);
+    if (last <= 0) return NO;
+    return ([[NSDate date] timeIntervalSince1970] - last) < IB_REWARD_COOLDOWN;
+}
+
 // 不真正请求广告，稍后直接告诉 delegate “广告已加载”。
 static void IBHooked_fetchRewardedAd(id self, SEL _cmd) {
     IBLog(@"fetchRewardedAd intercepted (class=%@)", NSStringFromClass([self class]));
     id ad = self;
+
+    static const void *kIBDidLoadKey = &kIBDidLoadKey;
+    if (objc_getAssociatedObject(ad, kIBDidLoadKey)) {
+        IBLog(@"didLoad already scheduled for this ad, skip");
+        return;
+    }
+    objc_setAssociatedObject(ad, kIBDidLoadKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         id delegate = IBGet(ad, @"delegate");
+        if (IBDelegateInCooldown(delegate)) {
+            IBLog(@"skip didLoad: delegate %@ just rewarded (anti-loop)",
+                  delegate ? NSStringFromClass([delegate class]) : @"(nil)");
+            return;
+        }
         IBLog(@"-> rewardedAdDidLoad: delegate=%@", delegate ? NSStringFromClass([delegate class]) : @"(nil)");
         IBCall1(delegate, @"rewardedAdDidLoad:", ad);
     });
@@ -141,6 +187,13 @@ static void IBHooked_showRewarded(id self, SEL _cmd, id rootVC, id options) {
     IBLog(@"showFromRootViewController:options: intercepted (class=%@ rootVC=%@)",
           NSStringFromClass([self class]), rootVC ? NSStringFromClass([rootVC class]) : @"(nil)");
     id ad = self;
+
+    id delegate0 = IBGet(ad, @"delegate");
+    if (IBDelegateInCooldown(delegate0)) {
+        IBLog(@"skip show: delegate %@ just rewarded (anti-loop)",
+              delegate0 ? NSStringFromClass([delegate0 class]) : @"(nil)");
+        return;
+    }
 
     // 同一个 ad 对象 1 秒内只触发一次奖励，避免 fetch/didLoad/show 时序造成重复回调。
     static const void *kIBRewardFireKey = &kIBRewardFireKey;
@@ -158,12 +211,21 @@ static void IBHooked_showRewarded(id self, SEL _cmd, id rootVC, id options) {
             IBLog(@"delegate is nil, cannot fake reward");
             return;
         }
-        IBLog(@"-> fake rewardedAdDidReward:/rewardedAdDidClose to %@", NSStringFromClass([delegate class]));
-        // 控制器未实现的可选回调会被 IBCall 自动跳过
-        IBCall0(delegate, @"rewardedAdDidStartPlaying");
-        IBCall0(delegate, @"rewardedAdDidPlayFinish");
+        if (IBDelegateInCooldown(delegate)) {
+            IBLog(@"skip reward: delegate just rewarded (anti-loop)");
+            return;
+        }
+        // 先打冷却标记：紧接着的 rewardedAdDidReward 里控制器常会再 fetch 一条广告，
+        // 冷却能阻止那条 fetch 又被我们立刻 didLoad -> show -> reward。
+        IBMarkDelegateReward(delegate);
+        IBLog(@"-> fake rewardedAdDidReward: to %@", NSStringFromClass([delegate class]));
         IBCall1(delegate, @"rewardedAdDidReward:", ad);
-        IBCall0(delegate, @"rewardedAdDidClose");
+
+        // 稍后再回调 close，保持真实 SDK 的事件顺序（reward 先于 close）。
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            IBLog(@"-> fake rewardedAdDidClose to %@", NSStringFromClass([delegate class]));
+            IBCall0(delegate, @"rewardedAdDidClose");
+        });
     });
 }
 
@@ -308,6 +370,7 @@ static void IBInstall(void) {
     static BOOL rewardedDone = NO;
     static BOOL interstitialDone = NO;
 
+#if IB_BAZYADX_HOOKS
     if (!rewardedDone) {
         Class c = objc_getClass("BazyAdxRewardedAd");
         if (c) {
@@ -341,13 +404,16 @@ static void IBInstall(void) {
             preloaderDone = YES;
         }
     }
+#endif // IB_BAZYADX_HOOKS
 
+#if IB_KEY_BYPASS
     IBKeyStart();
+#endif
 }
 
 __attribute__((constructor))
 static void IBLibInit(void) {
-    IBLog(@"loaded into %@ (%@) %@", [[NSBundle mainBundle] bundleIdentifier],
+    IBLog(@"loaded %@ into %@ (%@) %@", IB_BUILD_TAG, [[NSBundle mainBundle] bundleIdentifier],
           [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"], @"iOS");
     IBInstall();
 
